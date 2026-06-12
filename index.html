@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>PWA Lab</title>
+
+  <!-- Minimal PWA install metadata -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#ff6a00" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="PWA Lab" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png" />
+
+  <!-- iOS launch splash — ORANGE, for iPhone Pro (393x852@3) + Pro Max (430x932@3).
+       If the launch screen shows ORANGE, iOS honored this. If WHITE, it didn't. -->
+  <link rel="apple-touch-startup-image"
+    media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    href="splash-1179x2556.png" />
+  <link rel="apple-touch-startup-image"
+    media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+    href="splash-1290x2796.png" />
+
+  <!-- Bright page background, inline so it paints the instant the document parses.
+       Any WHITE the user sees is therefore BEFORE this page painted = the iOS
+       OS launch screen, not our page. -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #ff6a00; color: #1a1a1a;
+      font-family: -apple-system, system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+      padding: 40px 20px; box-sizing: border-box; text-align: center; }
+    h1 { margin: 0 0 4px; font-size: 30px; }
+    .sub { opacity: .7; margin-bottom: 20px; font-size: 14px; }
+    .clock { font-size: 56px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 10px 0; }
+    .card { background: rgba(255,255,255,.85); border-radius: 14px; padding: 14px 16px;
+      margin: 8px 0; width: 100%; max-width: 460px; box-sizing: border-box; text-align: left; }
+    .row { display: flex; justify-content: space-between; font-size: 14px; padding: 3px 0;
+      font-variant-numeric: tabular-nums; }
+    .row b { font-weight: 700; }
+    .muted { opacity: .6; }
+    button { font-size: 16px; padding: 12px 18px; margin: 6px; border: 0; border-radius: 10px;
+      background: #1a1a1a; color: #fff; }
+    .log { font-size: 12px; max-height: 220px; overflow: auto; }
+    .log div { padding: 2px 0; border-bottom: 1px solid rgba(0,0,0,.08); font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <h1>PWA Lab</h1>
+  <div class="sub" id="mode">checking…</div>
+  <div class="clock" id="clock">0.00s</div>
+
+  <div class="card">
+    <div class="row"><span>Document received</span><b id="t_doc">…</b></div>
+    <div class="row"><span>First paint</span><b id="t_fp">…</b></div>
+    <div class="row"><span>First contentful paint</span><b id="t_fcp">…</b></div>
+    <div class="row"><span>DOMContentLoaded</span><b id="t_dcl">…</b></div>
+    <div class="row"><span>Load (everything)</span><b id="t_load">…</b></div>
+    <div class="row muted"><span>SW controlling</span><b id="t_sw">…</b></div>
+    <div class="row muted"><span>Standalone (installed)</span><b id="t_standalone">…</b></div>
+  </div>
+
+  <div>
+    <button onclick="location.reload()">Reload</button>
+    <button onclick="localStorage.removeItem('pwalab-log');render()">Clear log</button>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:700;margin-bottom:6px">Launch history (this device)</div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <script>
+    // Live clock — how long the app has been visible/running this session.
+    var start = performance.now();
+    setInterval(function () {
+      document.getElementById('clock').textContent = ((performance.now() - start) / 1000).toFixed(2) + 's';
+    }, 50);
+
+    function ms(v) { return (v == null || isNaN(v)) ? '—' : Math.round(v) + ' ms'; }
+
+    function readTiming() {
+      var nav = performance.getEntriesByType('navigation')[0] || {};
+      var paints = {};
+      performance.getEntriesByType('paint').forEach(function (p) { paints[p.name] = p.startTime; });
+      return {
+        doc: nav.responseEnd,
+        fp: paints['first-paint'],
+        fcp: paints['first-contentful-paint'],
+        dcl: nav.domContentLoadedEventEnd,
+        load: nav.loadEventEnd,
+        standalone: window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true,
+        sw: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
+        when: new Date().toLocaleTimeString(),
+      };
+    }
+
+    function fill(t) {
+      document.getElementById('t_doc').textContent = ms(t.doc);
+      document.getElementById('t_fp').textContent = ms(t.fp);
+      document.getElementById('t_fcp').textContent = ms(t.fcp);
+      document.getElementById('t_dcl').textContent = ms(t.dcl);
+      document.getElementById('t_load').textContent = ms(t.load);
+      document.getElementById('t_sw').textContent = t.sw ? 'yes' : 'no';
+      document.getElementById('t_standalone').textContent = t.standalone ? 'yes (PWA)' : 'no (browser)';
+      document.getElementById('mode').textContent = t.standalone ? 'Installed PWA' : 'Browser tab';
+    }
+
+    function logLaunch(t) {
+      var log = [];
+      try { log = JSON.parse(localStorage.getItem('pwalab-log') || '[]'); } catch (e) {}
+      log.unshift({ when: t.when, fcp: t.fcp, load: t.load, standalone: t.standalone });
+      log = log.slice(0, 25);
+      try { localStorage.setItem('pwalab-log', JSON.stringify(log)); } catch (e) {}
+    }
+
+    function render() {
+      var log = [];
+      try { log = JSON.parse(localStorage.getItem('pwalab-log') || '[]'); } catch (e) {}
+      document.getElementById('log').innerHTML = log.map(function (e) {
+        return '<div>' + e.when + ' — FCP ' + ms(e.fcp) + ' · load ' + ms(e.load) +
+               (e.standalone ? ' · PWA' : ' · browser') + '</div>';
+      }).join('') || '<div class="muted">no launches logged yet</div>';
+    }
+
+    // Capture timing after load (loadEventEnd is final by then).
+    window.addEventListener('load', function () {
+      setTimeout(function () {
+        var t = readTiming();
+        fill(t);
+        logLaunch(t);
+        render();
+      }, 0);
+    });
+    render();
+    // No service worker registered by default — this is a clean control.
+    // (Add ?sw=1 to register one and compare.)
+    if (location.search.indexOf('sw=1') !== -1 && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register("sw.js");
+    }
+  </script>
+</body>
+</html>
